@@ -19,6 +19,12 @@ h1:focus, h2:focus { outline: none; }
 .card { border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 0 0 16px; }
 .card > label { display: block; font-weight: 600; margin: 0 0 6px; }
 input[type=text], select { width: 100%; font: inherit; padding: 13px 12px; margin: 0 0 16px; border: 1px solid #767676; border-radius: 8px; background: #fff; color: var(--ink); }
+.store-picker { position: relative; margin: 0 0 16px; }
+.store-picker input { margin: 0; scroll-margin-top: 40px; }
+.store-list { max-height: 264px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid #767676; border-radius: 8px; position: absolute; z-index: 2; top: 100%; left: 0; right: 0; background: #fff; box-shadow: 0 8px 20px #0003; }
+.store-option { padding: 11px 12px; min-height: 44px; border-bottom: 1px solid #ececec; cursor: pointer; }
+.store-option:last-child { border-bottom: 0; }
+.store-option:hover, .store-option[aria-selected=true] { background: var(--tint); }
 .btn { display: block; width: 100%; font: inherit; font-weight: 700; padding: 15px; margin: 8px 0; border: 2px solid var(--purple); border-radius: 10px; background: var(--purple); color: #fff; cursor: pointer; }
 .btn.secondary { background: #fff; color: var(--purple); }
 .btn:disabled { opacity: .45; cursor: default; }

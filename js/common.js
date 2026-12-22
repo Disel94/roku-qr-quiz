@@ -1,10 +1,4 @@
-// Shared demo settings. Edit stores, trainers, prizes and questions here.
-const STORES = [
-  'Currys Rugby',
-  'Currys Leicester St Georges',
-  'Currys Coventry',
-  'Currys Northampton'
-];
+// Shared demo settings. Edit trainers, prizes and questions here. Stores are in stores.js.
 
 // id = the value in the link (?t=id), name = what people see
 const TRAINERS = [

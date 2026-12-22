@@ -4,7 +4,7 @@
 - QR codes: https://disel94.github.io/roku-qr-quiz/qr.html
 - Results: https://disel94.github.io/roku-qr-quiz/results.html
 
-Plain HTML, CSS and JavaScript, no build step. Stores, trainers, prizes and questions are at the top of `js/common.js`. Questions to check are in [QUESTIONS.md](QUESTIONS.md).
+Plain HTML, CSS and JavaScript, no build step. Stores are in `js/stores.js`. Trainers, prizes and questions are in `js/common.js`. Questions to check are in [QUESTIONS.md](QUESTIONS.md).
 
 Demo only: results stay in the browser that took the quiz, prizes are not real, and this is not an official Roku or Currys page.
 

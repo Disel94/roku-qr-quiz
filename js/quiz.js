@@ -12,22 +12,122 @@ function show(...nodes) {
   if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
 }
 
+// Lower case, no punctuation, so "kings lynn" and "stratford upon avon" both match.
+function searchText(s) {
+  return s.toLowerCase().replace(/['’.]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function findStores(typed) {
+  const words = searchText(typed).split(' ').filter(Boolean);
+  return STORES.filter(s => {
+    const parts = searchText(s).split(' ');
+    return words.every(w => parts.some(p => p.startsWith(w)));
+  });
+}
+
+// Type-to-filter store list. choose() returns the picked store, or '' after showing what is wrong.
+function storePicker(initial) {
+  let matches = [];
+  let active = -1;
+  const hint = `${STORES.length} stores. Type to search, then tap yours.`;
+  const input = el('input', { id: 'store', type: 'text', required: true, autocomplete: 'off', spellcheck: false, placeholder: 'Type your town or store', value: initial });
+  const list = el('div', { id: 'store-list', className: 'store-list', hidden: true });
+  const status = el('p', { className: 'small store-status', textContent: hint });
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-autocomplete', 'list');
+  input.setAttribute('aria-controls', 'store-list');
+  input.setAttribute('aria-expanded', 'false');
+  list.setAttribute('role', 'listbox');
+  list.setAttribute('aria-label', 'Stores');
+  status.setAttribute('role', 'status');
+
+  function close() {
+    list.hidden = true;
+    active = -1;
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+    status.textContent = hint;
+  }
+  function pick(store) {
+    input.value = store;
+    input.setCustomValidity('');
+    close();
+  }
+  function open() {
+    // A store that is already picked shows the full list again, so it is easy to change.
+    matches = STORES.includes(input.value) ? STORES : findStores(input.value);
+    active = -1;
+    input.removeAttribute('aria-activedescendant');
+    list.replaceChildren(...matches.map((s, i) => {
+      const o = el('div', { id: 'store-' + i, className: 'store-option', textContent: s });
+      o.setAttribute('role', 'option');
+      o.setAttribute('aria-selected', 'false');
+      o.addEventListener('click', () => pick(s));
+      return o;
+    }));
+    list.hidden = matches.length === 0;
+    list.scrollTop = 0;
+    input.setAttribute('aria-expanded', String(!list.hidden));
+    status.textContent = matches.length ? `${matches.length} ${matches.length === 1 ? 'store' : 'stores'}` : 'No store found. Check the spelling or try the town name.';
+  }
+  function move(step) {
+    if (list.hidden) open();
+    if (!matches.length) return;
+    if (active >= 0) list.children[active].setAttribute('aria-selected', 'false');
+    active = active < 0 && step < 0 ? matches.length - 1 : (active + step + matches.length) % matches.length;
+    const o = list.children[active];
+    o.setAttribute('aria-selected', 'true');
+    o.scrollIntoView({ block: 'nearest' });
+    input.setAttribute('aria-activedescendant', o.id);
+  }
+  input.addEventListener('focus', () => {
+    input.select();
+    open();
+    // On phones, move the box up so the list is not behind the keyboard.
+    if (matchMedia('(pointer: coarse)').matches) setTimeout(() => input.scrollIntoView({ block: 'start', behavior: 'smooth' }), 300);
+  });
+  input.addEventListener('click', () => { if (list.hidden) open(); });
+  input.addEventListener('input', () => { input.setCustomValidity(''); open(); });
+  input.addEventListener('blur', close);
+  // Keep focus in the box while tapping or scrolling the list.
+  list.addEventListener('mousedown', e => e.preventDefault());
+  input.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+    else if (e.key === 'Escape') close();
+    else if (e.key === 'Enter' && !list.hidden) {
+      e.preventDefault();
+      if (active >= 0) pick(matches[active]);
+      else if (matches.length === 1) pick(matches[0]);
+    }
+  });
+  return {
+    node: el('div', { className: 'store-picker' }, input, status, list),
+    choose() {
+      const typed = searchText(input.value);
+      const store = STORES.find(s => searchText(s) === typed || searchText(s) === 'currys ' + typed);
+      if (store) { pick(store); return store; }
+      input.setCustomValidity('Please pick your store from the list.');
+      input.reportValidity();
+      return '';
+    }
+  };
+}
 function startScreen() {
   const name = el('input', { id: 'name', type: 'text', maxLength: 30, required: true, autocomplete: 'given-name', placeholder: 'First name only', value: player.name });
-  const store = el('select', { id: 'store', required: true },
-    el('option', { value: '', textContent: 'Choose your store' }),
-    ...STORES.map(s => el('option', { value: s, textContent: s })));
-  store.value = player.store;
+  const picker = storePicker(player.store);
   const form = el('form', { className: 'card' },
     el('label', { htmlFor: 'name', textContent: 'First name' }), name,
-    el('label', { htmlFor: 'store', textContent: 'Your store' }), store,
+    el('label', { htmlFor: 'store', textContent: 'Your store' }), picker.node,
     el('button', { type: 'submit', className: 'btn', textContent: 'Start quiz' }),
     el('p', { className: 'small', textContent: 'Privacy: we only ask for your first name and store. In this demo they stay in this browser and are not sent anywhere.' }));
   form.addEventListener('submit', e => {
     e.preventDefault();
     if (!name.value.trim()) { name.value = ''; name.reportValidity(); return; }
     player.name = name.value.trim();
-    player.store = store.value;
+    const store = picker.choose();
+    if (!store) return;
+    player.store = store;
     startQuiz();
   });
   show(

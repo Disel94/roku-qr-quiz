@@ -31,7 +31,7 @@ function render() {
   const samples = list.filter(r => r.sample).length;
   document.getElementById('sample-note').hidden = samples === 0;
   document.getElementById('sample-note').textContent =
-    `Includes ${samples} made-up sample quizzes. These are not real people or real results.`;
+    `Includes ${samples} made-up sample quizzes. Store names are real, but the people and results are not.`;
   document.getElementById('unload').hidden = samples === 0;
   document.getElementById('load').hidden = samples > 0;
   document.getElementById('clear').hidden = list.length === 0;
@@ -82,6 +82,7 @@ function render() {
 function sampleData() {
   const list = [];
   const wins = PRIZES.filter(p => p.win);
+  const stores = shuffle(STORES).slice(0, 12);
   for (let i = 0; i < 48; i++) {
     const answers = shuffle(QUESTIONS).slice(0, QUESTIONS_PER_QUIZ).map(q => {
       // Later questions in the list are made a bit harder so the chart has a shape.
@@ -95,7 +96,7 @@ function sampleData() {
       id: 'sample-' + i, sample: true,
       date: new Date(Date.now() - Math.floor(Math.random() * 28) * 864e5).toISOString(),
       name: 'Sample ' + (i + 1),
-      store: STORES[Math.floor(Math.random() ** 1.5 * STORES.length)],
+      store: stores[Math.floor(Math.random() ** 1.5 * stores.length)],
       trainer: TRAINERS[Math.floor(Math.random() ** 1.4 * TRAINERS.length)].id,
       score, total: answers.length, answers,
       prize: won ? wins[Math.floor(Math.random() * wins.length)].full : spun ? 'Try again next time' : null,
