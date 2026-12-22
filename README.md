@@ -1,0 +1,11 @@
+# Roku QR Training Quiz (demo)
+
+- Quiz: https://disel94.github.io/roku-qr-quiz/?t=michal
+- QR codes: https://disel94.github.io/roku-qr-quiz/qr.html
+- Results: https://disel94.github.io/roku-qr-quiz/results.html
+
+Plain HTML, CSS and JavaScript, no build step. Stores, trainers, prizes and questions are at the top of `js/common.js`. Questions to check are in [QUESTIONS.md](QUESTIONS.md).
+
+Demo only: results stay in the browser that took the quiz, prizes are not real, and this is not an official Roku or Currys page.
+
+QR codes are made with [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase (MIT licence, notice kept in the file).
