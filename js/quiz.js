@@ -120,7 +120,7 @@ function startScreen() {
     el('label', { htmlFor: 'name', textContent: 'First name' }), name,
     el('label', { htmlFor: 'store', textContent: 'Your store' }), picker.node,
     el('button', { type: 'submit', className: 'btn', textContent: 'Start quiz' }),
-    el('p', { className: 'small', textContent: 'Privacy: we only ask for your first name and store. In this demo they stay in this browser and are not sent anywhere.' }));
+    el('p', { className: 'small', textContent: 'Privacy: we only ask for your first name and store, plus optional feedback. In this demo it all stays in this browser and is not sent anywhere.' }));
   form.addEventListener('submit', e => {
     e.preventDefault();
     if (!name.value.trim()) { name.value = ''; name.reportValidity(); return; }
@@ -173,15 +173,59 @@ function questionScreen(i) {
 }
 
 function finish() {
-  const marked = quiz.map((item, i) => ({ id: item.question.id, ok: answers[i] === item.question.options[0] }));
+  const marked = quiz.map((item, i) => ({ id: item.question.id, given: answers[i], ok: answers[i] === item.question.options[0] }));
   const score = marked.filter(m => m.ok).length;
   record = {
     id: Date.now() + '-' + makeCode(), date: new Date().toISOString(),
     name: player.name, store: player.store, trainer, score, total: quiz.length,
-    answers: marked, prize: null, code: null
+    answers: marked, prize: null, code: null, feedback: null
   };
   storeRecord();
-  if (score === quiz.length) drawScreen(); else reviewScreen(score);
+  feedbackScreen();
+}
+
+function showResult() {
+  if (record.score === record.total) drawScreen(); else reviewScreen(record.score);
+}
+
+// Comes before the result, so everyone sees the same screen whatever their score.
+function feedbackScreen() {
+  const box = (id, label, hint) => [
+    el('label', { htmlFor: id, className: 'field', textContent: label }),
+    el('textarea', { id, rows: 3, maxLength: 300, placeholder: hint })
+  ];
+  const rating = el('fieldset', { className: 'rating' },
+    el('legend', { className: 'field', textContent: 'How useful was today\'s training?' }),
+    el('div', { className: 'rating-row' }, ...[1, 2, 3, 4, 5].map(n =>
+      el('label', {}, el('input', { type: 'radio', name: 'rating', value: n }), el('span', { textContent: n })))),
+    el('div', { className: 'rating-ends small' }, el('span', { textContent: '1 = not useful' }), el('span', { textContent: '5 = very useful' })));
+  const skip = el('button', { type: 'button', className: 'btn secondary', textContent: 'Skip' });
+  skip.addEventListener('click', showResult);
+  const form = el('form', { className: 'card' },
+    rating,
+    ...box('fb-training', 'Anything we could do better in the training?', 'Optional'),
+    ...box('fb-product', 'Any feedback on Roku products?', 'Optional: what customers ask about, what works well or not'),
+    el('p', { className: 'small', textContent: 'Please do not enter customer details.' }),
+    el('button', { type: 'submit', className: 'btn', textContent: 'Send and see my result' }),
+    skip);
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const picked = form.querySelector('input:checked');
+    const feedback = {
+      rating: picked ? Number(picked.value) : null,
+      training: form.querySelector('#fb-training').value.trim(),
+      product: form.querySelector('#fb-product').value.trim()
+    };
+    if (feedback.rating || feedback.training || feedback.product) {
+      record.feedback = feedback;
+      storeRecord();
+    }
+    showResult();
+  });
+  show(
+    el('h1', { textContent: 'Quiz finished!' }),
+    el('p', { className: 'lead', textContent: 'Your result is next. Would you like to leave feedback first? It is optional and does not affect your score or the prize draw.' }),
+    form);
 }
 
 function storeRecord() {

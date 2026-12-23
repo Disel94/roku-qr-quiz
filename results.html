@@ -7,14 +7,18 @@
 <meta name="theme-color" content="#6c3c97">
 <title>Quiz results (DEMO)</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
-<body>
+<body class="wide">
 <header><div><span class="brand">Channel Assist | Roku training</span><span class="badge">DEMO</span></div></header>
 <main>
 <h1>Quiz results</h1>
 <p class="small">Demo: this page only shows quizzes taken in this same browser. A real version would collect results from every phone.</p>
 <p id="sample-note" class="notice" hidden></p>
+<div id="export" hidden>
+<button id="export-button" type="button" class="btn">Download Excel</button>
+<p class="small">Demo: the file only contains results saved in this browser, including any sample data shown.</p>
+</div>
 <button id="load" type="button" class="btn">Load sample data</button>
 <button id="unload" type="button" class="btn secondary" hidden>Remove sample data</button>
 <div id="out"></div>
@@ -24,8 +28,9 @@
 <nav><a href="./">Quiz</a><a href="qr.html">QR codes</a><a href="results.html">Results</a></nav>
 Demo for internal review. Not an official Roku or Currys page. Prizes shown are not real.
 </footer>
-<script src="js/stores.js?v=3"></script>
-<script src="js/common.js?v=3"></script>
-<script src="js/results.js?v=3"></script>
+<script src="js/stores.js?v=4"></script>
+<script src="js/common.js?v=4"></script>
+<script src="js/xlsx.js?v=4"></script>
+<script src="js/results.js?v=4"></script>
 </body>
 </html>

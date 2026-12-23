@@ -31,10 +31,11 @@ function render() {
   const samples = list.filter(r => r.sample).length;
   document.getElementById('sample-note').hidden = samples === 0;
   document.getElementById('sample-note').textContent =
-    `Includes ${samples} made-up sample quizzes. Store names are real, but the people and results are not.`;
+    `Includes ${samples} made-up sample quizzes. Store names are real, but the people, results and comments are not.`;
   document.getElementById('unload').hidden = samples === 0;
   document.getElementById('load').hidden = samples > 0;
   document.getElementById('clear').hidden = list.length === 0;
+  document.getElementById('export').hidden = list.length === 0;
   if (!list.length) {
     out.replaceChildren(el('p', { className: 'card', textContent: 'No results in this browser yet. Take the quiz, or load the sample data to see how this page will look.' }));
     return;
@@ -70,13 +71,95 @@ function render() {
       tile(Math.round(average * 100) + '%', 'average score'),
       tile(perfect, 'all correct'),
       tile(winners.length, 'winners')),
+    el('div', { className: 'cols' }, el('div', {},
     bars('By store', 'Number of quizzes', stores.map(([k, n]) => [k, n / stores[0][1] * 100, n])),
     bars('By trainer', 'Number of quizzes', trainers.map(([k, n]) => [k, n / trainers[0][1] * 100, n])),
-    bars('Questions, hardest first', 'How many people got each one right', questions.map(s =>
-      [s.q, percent(s.ok, s.n), `${percent(s.ok, s.n)}% (${s.ok}/${s.n})`])),
     el('section', { className: 'card' },
       el('h2', { textContent: 'Winners' }),
-      winners.length ? el('div', { className: 'scroll' }, table) : el('p', { textContent: 'No winners yet.' })));
+      winners.length ? el('div', { className: 'scroll' }, table) : el('p', { textContent: 'No winners yet.' }))),
+    el('div', {},
+      feedbackSection(list),
+      bars('Questions, hardest first', 'How many people got each one right', questions.map(s =>
+        [s.q, percent(s.ok, s.n), `${percent(s.ok, s.n)}% (${s.ok}/${s.n})`])))));
+}
+
+const LATEST_COMMENTS = 3;
+
+function feedbackSection(list) {
+  const given = list.filter(r => r.feedback).sort((a, b) => b.date.localeCompare(a.date));
+  const ratings = given.map(r => r.feedback.rating).filter(Boolean);
+  const average = ratings.reduce((s, n) => s + n, 0) / ratings.length;
+  const comments = (title, key) => {
+    const found = given.filter(r => r.feedback[key]);
+    const latest = found.slice(0, LATEST_COMMENTS);
+    return [
+      el('h3', { textContent: title }),
+      el('p', { className: 'small', textContent: found.length > latest.length ? `Latest ${latest.length} of ${found.length}. The Excel file has them all.` : latest.length ? 'Latest first' : 'No comments yet.' }),
+      ...latest.map(r => el('div', { className: 'comment' },
+        el('p', { textContent: r.feedback[key] }),
+        el('p', { className: 'small', textContent: `${r.store}, ${formatDate(r.date)}` })))
+    ];
+  };
+  return el('section', { className: 'card', id: 'feedback' },
+    el('h2', { textContent: 'Feedback' }),
+    ratings.length
+      ? el('p', { className: 'rating-average' }, el('strong', { textContent: average.toFixed(1) }), ` out of 5 for training (${ratings.length} ${ratings.length === 1 ? 'rating' : 'ratings'})`)
+      : el('p', { textContent: 'No ratings yet.' }),
+    ...comments('Training comments', 'training'),
+    ...comments('Roku product comments', 'product'));
+}
+
+// One row per quiz, newest first.
+function exportExcel() {
+  const list = loadResults().sort((a, b) => b.date.localeCompare(a.date));
+  const most = Math.max(...list.map(r => r.answers.length));
+  const slots = Array.from({ length: most }, (_, i) => i);
+  const headers = ['Date and time', 'Trainer', 'Store', 'First name', 'Score', 'Out of',
+    ...slots.flatMap(i => [`Question ${i + 1}`, `Answer ${i + 1}`, `Result ${i + 1}`]),
+    'Prize won', 'Win code', 'Training rating (1-5)', 'Training feedback', 'Roku product feedback', 'Sample data'];
+  const widths = [17, 14, 30, 14, 7, 7, ...slots.flatMap(() => [45, 40, 10]), 22, 14, 20, 45, 45, 12];
+  const rows = list.map(r => {
+    const f = r.feedback || {};
+    return [new Date(r.date), trainerName(r.trainer), r.store, r.name, r.score, r.total,
+      ...slots.flatMap(i => {
+        const a = r.answers[i];
+        if (!a) return ['', '', ''];
+        const q = QUESTIONS.find(x => x.id === a.id);
+        return [q ? q.q : a.id, a.given || (a.ok && q ? q.options[0] : 'Not recorded'), a.ok ? 'Right' : 'Wrong'];
+      }),
+      r.code ? r.prize : 'None', r.code, f.rating, f.training, f.product, r.sample ? 'Yes' : 'No'];
+  });
+  const url = URL.createObjectURL(makeXlsx('Quiz results', headers, rows, widths));
+  const now = new Date();
+  const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+  const link = el('a', { href: url, download: `DEMO-roku-quiz-results-${day}.xlsx` });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+const SAMPLE_TRAINING = [
+  'Sample comment: more time to try the remote, please.',
+  'Sample comment: clear and quick, good for a busy day.',
+  'Sample comment: a one-page handout would help.',
+  'Sample comment: show the mobile app on a big screen.',
+  'Sample comment: could we do this before opening time?',
+  'Sample comment: liked the quiz at the end.'
+];
+const SAMPLE_PRODUCT = [
+  'Sample comment: customers often ask which apps are free.',
+  'Sample comment: private listening is easy to demo.',
+  'Sample comment: people ask if a stick works on an old TV.',
+  'Sample comment: the home screen is simple to explain.',
+  'Sample comment: customers ask about JVC and Sharp differences.',
+  'Sample comment: a demo stick in store would help.'
+];
+
+function sampleFeedback() {
+  if (Math.random() < 0.4) return null;
+  const maybe = list => Math.random() < 0.4 ? list[Math.floor(Math.random() * list.length)] : '';
+  return { rating: Math.random() < 0.7 ? 4 + Math.round(Math.random()) : 2 + Math.round(Math.random()), training: maybe(SAMPLE_TRAINING), product: maybe(SAMPLE_PRODUCT) };
 }
 
 function sampleData() {
@@ -87,7 +170,8 @@ function sampleData() {
     const answers = shuffle(QUESTIONS).slice(0, QUESTIONS_PER_QUIZ).map(q => {
       // Later questions in the list are made a bit harder so the chart has a shape.
       const chance = 0.96 - QUESTIONS.indexOf(q) * 0.03;
-      return { id: q.id, ok: Math.random() < chance };
+      const ok = Math.random() < chance;
+      return { id: q.id, ok, given: q.options[ok ? 0 : 1 + Math.floor(Math.random() * 3)] };
     });
     const score = answers.filter(a => a.ok).length;
     const spun = score === answers.length;
@@ -100,7 +184,8 @@ function sampleData() {
       trainer: TRAINERS[Math.floor(Math.random() ** 1.4 * TRAINERS.length)].id,
       score, total: answers.length, answers,
       prize: won ? wins[Math.floor(Math.random() * wins.length)].full : spun ? 'Try again next time' : null,
-      code: won ? makeCode() : null
+      code: won ? makeCode() : null,
+      feedback: sampleFeedback()
     });
   }
   return list;
@@ -114,6 +199,7 @@ document.getElementById('unload').addEventListener('click', () => {
   saveResults(loadResults().filter(r => !r.sample));
   render();
 });
+document.getElementById('export-button').addEventListener('click', exportExcel);
 document.getElementById('clear').addEventListener('click', () => {
   if (confirm('Delete all demo results saved in this browser?')) { saveResults([]); render(); }
 });
