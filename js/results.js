@@ -1,5 +1,9 @@
 const out = document.getElementById('out');
 
+// Real version: results from the Google Sheet, kept in memory only, after the password is accepted.
+let shared = [];
+function allResults() { return LIVE ? shared : loadResults(); }
+
 function percent(part, whole) { return whole ? Math.round(part / whole * 100) : 0; }
 
 function countBy(list, key) {
@@ -27,17 +31,17 @@ function bars(title, note, rows) {
 }
 
 function render() {
-  const list = loadResults();
+  const list = allResults();
   const samples = list.filter(r => r.sample).length;
   document.getElementById('sample-note').hidden = samples === 0;
   document.getElementById('sample-note').textContent =
     `Includes ${samples} made-up sample quizzes. Store names are real, but the people, results and comments are not.`;
   document.getElementById('unload').hidden = samples === 0;
-  document.getElementById('load').hidden = samples > 0;
-  document.getElementById('clear').hidden = list.length === 0;
+  document.getElementById('load').hidden = LIVE || samples > 0;
+  document.getElementById('clear').hidden = LIVE || list.length === 0;
   document.getElementById('export').hidden = list.length === 0;
   if (!list.length) {
-    out.replaceChildren(el('p', { className: 'card', textContent: 'No results in this browser yet. Take the quiz, or load the sample data to see how this page will look.' }));
+    out.replaceChildren(el('p', { className: 'card', textContent: LIVE ? 'No quizzes yet.' : 'No results in this browser yet. Take the quiz, or load the sample data to see how this page will look.' }));
     return;
   }
   const perfect = list.filter(r => r.score === r.total).length;
@@ -48,13 +52,12 @@ function render() {
 
   const stats = new Map();
   list.forEach(r => r.answers.forEach(a => {
-    const s = stats.get(a.id) || { ok: 0, n: 0 };
+    const q = questionText(a);
+    const s = stats.get(q) || { q, ok: 0, n: 0 };
     s.n++; if (a.ok) s.ok++;
-    stats.set(a.id, s);
+    stats.set(q, s);
   }));
-  const questions = QUESTIONS.filter(q => stats.has(q.id))
-    .map(q => ({ q: q.q, ...stats.get(q.id) }))
-    .sort((a, b) => a.ok / a.n - b.ok / b.n);
+  const questions = [...stats.values()].sort((a, b) => a.ok / a.n - b.ok / b.n);
 
   const table = el('table', {},
     el('thead', {}, el('tr', {}, ...['Name', 'Store', 'Prize', 'Code'].map(h => el('th', { textContent: h })))),
@@ -67,6 +70,7 @@ function render() {
   out.replaceChildren(
     el('div', { className: 'tiles' },
       tile(list.length, 'quizzes taken'),
+      tile(new Set(list.map(r => (r.name + '|' + r.store).toLowerCase())).size, 'people (by name and store)'),
       tile(stores.length, 'stores'),
       tile(Math.round(average * 100) + '%', 'average score'),
       tile(perfect, 'all correct'),
@@ -81,6 +85,12 @@ function render() {
       feedbackSection(list),
       bars('Questions, hardest first', 'How many people got each one right', questions.map(s =>
         [s.q, percent(s.ok, s.n), `${percent(s.ok, s.n)}% (${s.ok}/${s.n})`])))));
+}
+
+// Results keep the question text, so they stay readable after the pool is replaced.
+function questionText(a) {
+  const q = QUESTIONS.find(x => x.id === a.id);
+  return a.q || (q ? q.q : a.id);
 }
 
 const LATEST_COMMENTS = 3;
@@ -111,12 +121,12 @@ function feedbackSection(list) {
 
 // One row per quiz, newest first.
 function exportExcel() {
-  const list = loadResults().sort((a, b) => b.date.localeCompare(a.date));
+  const list = allResults().slice().sort((a, b) => b.date.localeCompare(a.date));
   const most = Math.max(...list.map(r => r.answers.length));
   const slots = Array.from({ length: most }, (_, i) => i);
   const headers = ['Date and time', 'Trainer', 'Store', 'First name', 'Score', 'Out of',
     ...slots.flatMap(i => [`Question ${i + 1}`, `Answer ${i + 1}`, `Result ${i + 1}`]),
-    'Prize won', 'Win code', 'Training rating (1-5)', 'Training feedback', 'Roku product feedback', 'Sample data'];
+    'Prize won', 'Win code', 'Training rating (1-5)', 'Training feedback', 'Roku product feedback', ...(LIVE ? [] : ['Sample data'])];
   const widths = [17, 14, 30, 14, 7, 7, ...slots.flatMap(() => [45, 40, 10]), 22, 14, 20, 45, 45, 12];
   const rows = list.map(r => {
     const f = r.feedback || {};
@@ -124,15 +134,14 @@ function exportExcel() {
       ...slots.flatMap(i => {
         const a = r.answers[i];
         if (!a) return ['', '', ''];
-        const q = QUESTIONS.find(x => x.id === a.id);
-        return [q ? q.q : a.id, a.given || (a.ok && q ? q.options[0] : 'Not recorded'), a.ok ? 'Right' : 'Wrong'];
+        return [questionText(a), a.given || 'Not recorded', a.ok ? 'Right' : 'Wrong'];
       }),
-      r.code ? r.prize : 'None', r.code, f.rating, f.training, f.product, r.sample ? 'Yes' : 'No'];
+      r.code ? r.prize : 'None', r.code, f.rating, f.training, f.product, ...(LIVE ? [] : [r.sample ? 'Yes' : 'No'])];
   });
   const url = URL.createObjectURL(makeXlsx('Quiz results', headers, rows, widths));
   const now = new Date();
   const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('-');
-  const link = el('a', { href: url, download: `DEMO-roku-quiz-results-${day}.xlsx` });
+  const link = el('a', { href: url, download: `${LIVE ? '' : 'DEMO-'}roku-quiz-results-${day}.xlsx` });
   document.body.append(link);
   link.click();
   link.remove();
@@ -171,7 +180,7 @@ function sampleData() {
       // Later questions in the list are made a bit harder so the chart has a shape.
       const chance = 0.96 - QUESTIONS.indexOf(q) * 0.03;
       const ok = Math.random() < chance;
-      return { id: q.id, ok, given: q.options[ok ? 0 : 1 + Math.floor(Math.random() * 3)] };
+      return { id: q.id, q: q.q, ok, given: q.options[ok ? 0 : 1 + Math.floor(Math.random() * 3)] };
     });
     const score = answers.filter(a => a.ok).length;
     const spun = score === answers.length;
@@ -181,7 +190,7 @@ function sampleData() {
       date: new Date(Date.now() - Math.floor(Math.random() * 28) * 864e5).toISOString(),
       name: 'Sample ' + (i + 1),
       store: stores[Math.floor(Math.random() ** 1.5 * stores.length)],
-      trainer: TRAINERS[Math.floor(Math.random() ** 1.4 * TRAINERS.length)].id,
+      trainer: TRAINERS[Math.floor(Math.random() ** 1.4 * TRAINERS.length)].name,
       score, total: answers.length, answers,
       prize: won ? wins[Math.floor(Math.random() * wins.length)].full : spun ? 'Try again next time' : null,
       code: won ? makeCode() : null,
@@ -203,4 +212,37 @@ document.getElementById('export-button').addEventListener('click', exportExcel);
 document.getElementById('clear').addEventListener('click', () => {
   if (confirm('Delete all demo results saved in this browser?')) { saveResults([]); render(); }
 });
-render();
+
+const login = document.getElementById('login');
+const password = document.getElementById('password');
+const loginButton = document.getElementById('login-button');
+const loginError = document.getElementById('login-error');
+const refresh = document.getElementById('refresh');
+
+// The password is checked by the Apps Script, which only then sends the results.
+async function openResults(button) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Loading…';
+  loginError.hidden = true;
+  try {
+    shared = (await callBackend('results', { password: password.value })).results;
+    login.hidden = true;
+    refresh.hidden = false;
+    render();
+  } catch (e) {
+    loginError.textContent = e.fromBackend ? e.message : 'Could not connect. Check the internet and try again.';
+    loginError.hidden = false;
+  }
+  button.disabled = false;
+  button.textContent = label;
+}
+
+if (LIVE) {
+  login.hidden = false;
+  document.getElementById('load').hidden = true;
+  login.addEventListener('submit', e => { e.preventDefault(); openResults(loginButton); });
+  refresh.addEventListener('click', () => openResults(refresh));
+} else {
+  render();
+}

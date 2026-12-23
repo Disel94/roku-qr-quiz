@@ -1,6 +1,5 @@
 const app = document.getElementById('app');
-const trainer = trainerFromLink();
-const player = { name: '', store: '' };
+const player = { name: '', store: '', trainer: trainerFromLink() };
 let quiz = [];      // [{ question, options }]
 let answers = [];   // chosen option text per question
 let record = null;
@@ -116,11 +115,18 @@ function storePicker(initial) {
 function startScreen() {
   const name = el('input', { id: 'name', type: 'text', maxLength: 30, required: true, autocomplete: 'given-name', placeholder: 'First name only', value: player.name });
   const picker = storePicker(player.store);
+  const trainer = el('select', { id: 'trainer', required: true },
+    el('option', { value: '', textContent: 'Choose your trainer' }),
+    ...TRAINERS.map(t => el('option', { value: t.name, textContent: t.name })));
+  trainer.value = player.trainer;
   const form = el('form', { className: 'card' },
     el('label', { htmlFor: 'name', textContent: 'First name' }), name,
     el('label', { htmlFor: 'store', textContent: 'Your store' }), picker.node,
+    el('label', { htmlFor: 'trainer', textContent: 'Who trained you today?' }), trainer,
     el('button', { type: 'submit', className: 'btn', textContent: 'Start quiz' }),
-    el('p', { className: 'small', textContent: 'Privacy: we only ask for your first name and store, plus optional feedback. In this demo it all stays in this browser and is not sent anywhere.' }));
+    el('p', { className: 'small', textContent: LIVE
+      ? 'Privacy: we save your first name, store, trainer, answers and optional feedback so Channel Assist can see how the training is going.'
+      : 'Privacy: we only ask for your first name, store and trainer, plus optional feedback. In this demo it all stays in this browser and is not sent anywhere.' }));
   form.addEventListener('submit', e => {
     e.preventDefault();
     if (!name.value.trim()) { name.value = ''; name.reportValidity(); return; }
@@ -128,13 +134,13 @@ function startScreen() {
     const store = picker.choose();
     if (!store) return;
     player.store = store;
+    player.trainer = trainer.value;
     startQuiz();
   });
   show(
     el('h1', { textContent: 'Roku training quiz' }),
-    el('p', { className: 'lead', textContent: '5 quick questions. Get them all right and spin the wheel for a prize.' }),
-    form,
-    el('p', { className: 'small center', textContent: trainer === 'none' ? 'No trainer link used' : 'Your trainer: ' + trainerName(trainer) }));
+    el('p', { className: 'lead', textContent: `${QUESTIONS_PER_QUIZ} quick questions. Get them all right and spin the wheel for a prize.` }),
+    form);
 }
 
 function startQuiz() {
@@ -173,11 +179,11 @@ function questionScreen(i) {
 }
 
 function finish() {
-  const marked = quiz.map((item, i) => ({ id: item.question.id, given: answers[i], ok: answers[i] === item.question.options[0] }));
+  const marked = quiz.map((item, i) => ({ id: item.question.id, q: item.question.q, given: answers[i], ok: answers[i] === item.question.options[0] }));
   const score = marked.filter(m => m.ok).length;
   record = {
-    id: Date.now() + '-' + makeCode(), date: new Date().toISOString(),
-    name: player.name, store: player.store, trainer, score, total: quiz.length,
+    id: newId(), date: new Date().toISOString(),
+    name: player.name, store: player.store, trainer: player.trainer, score, total: quiz.length,
     answers: marked, prize: null, code: null, feedback: null
   };
   storeRecord();
@@ -228,14 +234,58 @@ function feedbackScreen() {
     form);
 }
 
+// Demo: keep the result in this browser. Real version: send it to the Google Sheet.
 function storeRecord() {
+  if (LIVE) { saveOutbox(loadOutbox().filter(r => r.id !== record.id).concat(record)); sendOutbox(); return; }
   const list = loadResults().filter(r => r.id !== record.id);
   list.push(record);
   document.getElementById('storage-warning').hidden = saveResults(list);
 }
 
+// Outbox: results that have not reached the Google Sheet yet. They wait on this phone
+// and are sent again every 15 seconds, when the signal returns, or at the next visit.
+const OUTBOX_KEY = 'roku-qr-quiz-outbox';
+let outboxInMemory = [];
+let sending = false;
+
+function loadOutbox() {
+  try { return JSON.parse(localStorage.getItem(OUTBOX_KEY)) || []; } catch (e) { return outboxInMemory; }
+}
+
+function saveOutbox(list) {
+  outboxInMemory = list;
+  try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(list)); } catch (e) { /* blocked: memory only */ }
+}
+
+// Keeps the entry if it changed (feedback added) while it was being sent.
+function removeFromOutbox(sent) {
+  saveOutbox(loadOutbox().filter(r => JSON.stringify(r) !== sent));
+}
+
+async function sendOutbox() {
+  if (sending) return;
+  sending = true;
+  let failed = false;
+  while (loadOutbox().length && !failed) {
+    const sent = JSON.stringify(loadOutbox()[0]);
+    try {
+      await callBackend('save', { quiz: JSON.parse(sent) });
+      removeFromOutbox(sent);
+    } catch (e) {
+      if (e.invalid) removeFromOutbox(sent); else failed = true;
+    }
+  }
+  sending = false;
+  document.getElementById('send-warning').hidden = !failed;
+  if (failed) setTimeout(sendOutbox, 15000);
+}
+
+if (LIVE) {
+  addEventListener('online', sendOutbox);
+  sendOutbox();
+}
 function againButton() {
-  const b = el('button', { type: 'button', className: 'btn secondary', textContent: 'Play again (demo)' });
+  const b = el('button', { type: 'button', className: 'btn secondary', textContent: 'Play again' });
   b.addEventListener('click', startScreen);
   return b;
 }
@@ -256,18 +306,19 @@ function reviewScreen(score) {
     againButton());
 }
 
-function buildWheel() {
+// segments: [{ label, win }], clockwise from the top
+function buildWheel(segments) {
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '-100 -100 200 200');
   svg.setAttribute('class', 'wheel');
   svg.setAttribute('aria-hidden', 'true');
-  const step = 360 / PRIZES.length;
+  const step = 360 / segments.length;
   const point = deg => {
     const r = (deg - 90) * Math.PI / 180;
     return `${(98 * Math.cos(r)).toFixed(2)} ${(98 * Math.sin(r)).toFixed(2)}`;
   };
-  PRIZES.forEach((p, i) => {
+  segments.forEach((p, i) => {
     const path = document.createElementNS(NS, 'path');
     path.setAttribute('d', `M0 0 L${point(i * step)} A98 98 0 0 1 ${point((i + 1) * step)} Z`);
     path.setAttribute('fill', p.win ? '#6c3c97' : '#ffffff');
@@ -285,51 +336,90 @@ function buildWheel() {
   return svg;
 }
 
+// Both draws return { segments, index, win, prize, code }.
+function demoDraw() {
+  const index = Math.floor(Math.random() * PRIZES.length);
+  const { win, full } = PRIZES[index];
+  return { segments: PRIZES, index, win, prize: full, code: win ? makeCode() : null };
+}
+
+// The Apps Script decides and takes the prize from stock. The wheel only shows the outcome.
+async function liveDraw() {
+  const sent = JSON.stringify(record);
+  const { draw } = await callBackend('draw', { quiz: record });
+  removeFromOutbox(sent);
+  const names = [...new Set(draw.win ? [draw.prize, ...draw.prizes] : draw.prizes)].slice(0, 4);
+  const short = s => s.length > 15 ? s.slice(0, 14) + '…' : s;
+  let segments = (names.length ? names : ['?']).flatMap(n => [{ label: short(n), win: n !== '?' }, { label: 'Try again', win: false }]);
+  while (segments.length < 6) segments = segments.concat(segments);
+  return { segments, index: draw.win ? 0 : 1, win: draw.win, prize: draw.prize, code: draw.code };
+}
+
 function drawScreen() {
-  const wheel = buildWheel();
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const mystery = [1, 2, 3].flatMap(() => [{ label: '?', win: true }, { label: '?', win: false }]);
+  let wheel = buildWheel(LIVE ? mystery : PRIZES);
   const spin = el('button', { type: 'button', className: 'btn', textContent: 'Spin the wheel' });
+  const problem = el('p', { className: 'notice', hidden: true, textContent: 'No connection to the prize draw. Check the internet on this phone, then tap again. Your perfect score is safe.' });
+  problem.setAttribute('role', 'alert');
   const result = el('div', {});
   result.setAttribute('aria-live', 'polite');
-  spin.addEventListener('click', () => {
+  spin.addEventListener('click', async () => {
     spin.disabled = true;
     spin.textContent = 'Good luck…';
-    const index = Math.floor(Math.random() * PRIZES.length);
-    const prize = PRIZES[index];
-    record.prize = prize.full;
-    record.code = prize.win ? makeCode() : null;
-    storeRecord();
-    const step = 360 / PRIZES.length;
-    const fast = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    wheel.style.transition = fast ? 'none' : 'transform 4s cubic-bezier(.15,.8,.2,1)';
-    wheel.style.transform = `rotate(${(fast ? 0 : 6) * 360 - (index + 0.5) * step}deg)`;
+    problem.hidden = true;
+    let draw;
+    if (LIVE) {
+      if (!calm) wheel.classList.add('waiting');
+      try { draw = await liveDraw(); } catch (e) {
+        wheel.classList.remove('waiting');
+        problem.hidden = false;
+        spin.disabled = false;
+        spin.textContent = 'Spin again';
+        return;
+      }
+      const ready = buildWheel(draw.segments);
+      wheel.replaceWith(ready);
+      wheel = ready;
+      wheel.getBoundingClientRect(); // lets the browser draw it once, so the turn is animated
+    } else {
+      draw = demoDraw();
+      record.prize = draw.prize;
+      record.code = draw.code;
+      storeRecord();
+    }
+    const step = 360 / draw.segments.length;
+    wheel.style.transition = calm ? 'none' : 'transform 4s cubic-bezier(.15,.8,.2,1)';
+    wheel.style.transform = `rotate(${(calm ? 0 : 6) * 360 - (draw.index + 0.5) * step}deg)`;
     setTimeout(() => {
       spin.remove();
-      result.append(prize.win ? winCard(prize) : loseCard());
-      result.scrollIntoView({ behavior: fast ? 'auto' : 'smooth', block: 'nearest' });
-    }, fast ? 100 : 4200);
+      result.append(draw.win ? winCard(draw) : loseCard());
+      result.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'nearest' });
+    }, calm ? 100 : 4200);
   });
   show(
     el('h1', { textContent: `All correct, ${player.name}!` }),
     el('p', { className: 'lead', textContent: 'You are in the instant prize draw. Give it a spin.' }),
     el('div', { className: 'wheel-wrap' }, el('div', { className: 'pointer' }), wheel),
-    spin, result);
+    problem, spin, result);
 }
 
-function winCard(prize) {
+function winCard(draw) {
   return el('div', { className: 'card win' },
     el('h2', { textContent: '🎉 You won!' }),
-    el('p', { className: 'prize', textContent: prize.full }),
-    el('p', { className: 'code', textContent: record.code }),
+    el('p', { className: 'prize', textContent: draw.prize }),
+    el('p', { className: 'code', textContent: draw.code }),
     el('p', { textContent: `${player.name}, ${player.store}` }),
-    el('p', { textContent: formatDate(record.date) }),
-    el('p', { className: 'small', textContent: 'Show this screen to your trainer. DEMO only: this is not a real prize.' }),
+    el('p', { textContent: formatDateTime(new Date().toISOString()) }),
+    el('p', { textContent: 'Show this screen to your trainer now.' }),
+    el('p', { className: 'small demo-only', textContent: 'DEMO only: this is not a real prize.' }),
     againButton());
 }
 
 function loseCard() {
   return el('div', { className: 'card win' },
-    el('h2', { textContent: 'Try again next time' }),
-    el('p', { textContent: 'No prize this time, but a perfect score. Thank you for taking part!' }),
+    el('h2', { textContent: 'No prize this time' }),
+    el('p', { textContent: 'But a perfect score! You can play again and have another go.' }),
     againButton());
 }
 

@@ -5,22 +5,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#6c3c97">
-<title>Roku training quiz (DEMO)</title>
+<title>Roku training quiz</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
+<script src="js/config.js?v=5"></script>
 </head>
 <body>
-<header><div><span class="brand">Channel Assist | Roku training</span><span class="badge">DEMO</span></div></header>
+<header><div><span class="brand">Channel Assist | Roku training</span><span class="badge demo-only">DEMO</span></div></header>
 <main>
 <p id="storage-warning" class="notice" hidden>This browser is blocking storage, so this result will not appear on the results page.</p>
+<p id="send-warning" class="notice" hidden>No connection. Your result is saved on this phone and will be sent when the internet is back.</p>
 <div id="app"><noscript>Please turn on JavaScript to take the quiz.</noscript></div>
 </main>
 <footer>
-<nav><a href="./">Quiz</a><a href="qr.html">QR codes</a><a href="results.html">Results</a></nav>
-Demo for internal review. Not an official Roku or Currys page. Prizes shown are not real.
+<nav><a href="./">Quiz</a><a href="qr.html">QR code</a><a href="results.html">Results</a></nav>
+<span class="demo-only">Demo for internal review. Prizes shown are not real.</span> Not an official Roku or Currys page.
 </footer>
-<script src="js/stores.js?v=4"></script>
-<script src="js/common.js?v=4"></script>
-<script src="js/quiz.js?v=4"></script>
+<script src="js/stores.js?v=5"></script>
+<script src="js/questions.js?v=5"></script>
+<script src="js/common.js?v=5"></script>
+<script src="js/quiz.js?v=5"></script>
 </body>
 </html>

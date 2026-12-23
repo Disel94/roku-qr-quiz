@@ -1,14 +1,7 @@
-// Shared demo settings. Edit trainers, prizes and questions here. Stores are in stores.js.
+// Helpers shared by all pages. Settings are in config.js, questions in questions.js, stores in stores.js.
 
-// id = the value in the link (?t=id), name = what people see
-const TRAINERS = [
-  { id: 'michal', name: 'Michal' },
-  { id: 'trainer2', name: 'Trainer 2' },
-  { id: 'trainer3', name: 'Trainer 3' },
-  { id: 'trainer4', name: 'Trainer 4' }
-];
-
-// Wheel segments, clockwise. Every segment has the same chance.
+// Demo wheel, clockwise. Every segment has the same chance.
+// In the real version the prizes come from the Prizes tab of the Google Sheet.
 const PRIZES = [
   { label: 'Streaming Stick', full: 'Roku Streaming Stick', win: true },
   { label: 'Try again', full: 'Try again next time', win: false },
@@ -18,36 +11,7 @@ const PRIZES = [
   { label: 'Try again', full: 'Try again next time', win: false }
 ];
 
-const QUESTIONS_PER_QUIZ = 5;
-
-// The FIRST option is always the right answer; the quiz shuffles them on screen.
-// Keep QUESTIONS.md in step with this list.
-const QUESTIONS = [
-  { id: 'private-listening', q: 'A customer wants to watch TV late at night without waking the family. What can you show them?',
-    options: ['Private listening: TV sound through headphones, using the Roku mobile app', 'Turning on subtitles is the only option', 'They need to buy a soundbar', 'Roku cannot do this'] },
-  { id: 'app-remote', q: 'A customer has lost their Roku remote. What is the quickest free fix?',
-    options: ['Use the free Roku mobile app as a remote', 'Buy a new TV', 'Reset the broadband router', 'Pay for a Roku subscription'] },
-  { id: 'same-wifi', q: 'What does a phone need so the Roku mobile app can control the TV?',
-    options: ['To be on the same Wi-Fi network as the Roku device', 'To be plugged into the TV with a cable', 'To be the same brand as the TV', 'A paid Roku plan'] },
-  { id: 'roku-channel', q: 'What is The Roku Channel?',
-    options: ['Free films and TV, supported by ads, with no subscription', 'A paid sports package', 'A shopping channel for remotes', 'A repair helpline'] },
-  { id: 'search-apps', q: 'What is the benefit of searching from the Roku home screen?',
-    options: ['It looks across many streaming apps and shows where you can watch', 'It only searches Netflix', 'It only finds TV settings', 'It searches the photos on your phone'] },
-  { id: 'voice-app', q: 'The customer\'s Roku remote has no voice button. Can they still search by voice?',
-    options: ['Yes, with the microphone button in the Roku mobile app', 'No, voice search needs a smart speaker', 'Yes, but only by phoning Roku', 'No, Roku has no voice search'] },
-  { id: 'home-screen', q: 'How does the Roku home screen show a customer\'s apps?',
-    options: ['As simple tiles that they can move into the order they like', 'As a text list that cannot be changed', 'Hidden inside the picture settings', 'Only one app at a time'] },
-  { id: 'jvc-sharp-same', q: 'A customer is comparing a JVC Roku TV with a Sharp Roku TV. What is the same on both?',
-    options: ['The Roku system: the same easy home screen and apps', 'The picture panel and speakers', 'The price', 'Nothing, they use different smart systems'] },
-  { id: 'jvc-currys', q: 'Which Roku TV brand is sold in the UK only at Currys?',
-    options: ['JVC', 'Sharp', 'Both JVC and Sharp', 'Neither'] },
-  { id: 'stick-older-tv', q: 'A customer likes their older TV, but it is not smart. How can a Roku streaming stick help?',
-    options: ['It plugs into the HDMI port and adds streaming apps', 'It replaces the TV screen', 'It only works on Roku TVs', 'It connects through the aerial socket'] },
-  { id: 'no-monthly-fee', q: 'Does a customer pay Roku a monthly fee to use a Roku TV or stick?',
-    options: ['No. They only pay for any paid apps they choose, such as Netflix', 'Yes, every month', 'Yes, but only for the first year', 'Only if they use the remote'] },
-  { id: 'auto-updates', q: 'How does a Roku device get new features?',
-    options: ['Software updates download automatically over the internet', 'The customer brings it back to the store', 'They buy a new remote', 'An engineer visits every year'] }
-];
+const QUESTIONS_PER_QUIZ = Math.min(5, Math.max(3, Math.round(CONFIG.QUESTIONS_PER_QUIZ) || 5));
 
 const STORAGE_KEY = 'roku-qr-quiz-demo-v1';
 
@@ -66,20 +30,49 @@ function saveResults(list) {
   } catch (e) { return false; }
 }
 
+function findTrainer(value) {
+  return TRAINERS.find(t => t.id === value || t.name === value || (t.oldLinks || []).includes(value));
+}
+
+// Name of the trainer in an old ?t= link, or '' when there is none.
 function trainerFromLink() {
-  const id = (new URLSearchParams(location.search).get('t') || '').trim().toLowerCase();
-  return TRAINERS.some(t => t.id === id) ? id : 'none';
+  const t = findTrainer((new URLSearchParams(location.search).get('t') || '').trim().toLowerCase());
+  return t ? t.name : '';
 }
 
-function trainerName(id) {
-  const t = TRAINERS.find(x => x.id === id);
-  return t ? t.name : 'No trainer link';
+// Results keep the trainer's name. Early demo results kept the id.
+function trainerName(value) {
+  const t = findTrainer(value);
+  return t ? t.name : !value || value === 'none' ? 'No trainer' : value;
 }
 
+// Sends one request to the Apps Script. Plain text, because Apps Script cannot answer a CORS preflight.
+async function callBackend(action, data) {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 30000);
+  try {
+    const response = await fetch(CONFIG.BACKEND_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action, ...data }),
+      signal: stop.signal
+    });
+    const answer = await response.json();
+    if (!answer.ok) throw Object.assign(new Error(answer.error), { fromBackend: true, invalid: answer.invalid });
+    return answer;
+  } finally { clearTimeout(timer); }
+}
+
+function newId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+}
 function formatDate(iso) {
   return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+function formatDateTime(iso) {
+  return formatDate(iso) + ', ' + new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+}
 function shuffle(list) {
   const a = list.slice();
   for (let i = a.length - 1; i > 0; i--) {

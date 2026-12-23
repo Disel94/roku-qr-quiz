@@ -1,6 +1,6 @@
 # Quiz questions to check
 
-Each quiz draws 5 of these 12 at random and shuffles the answers. The text lives in `js/common.js`.
+Each quiz draws 5 of these 12 at random and shuffles the answers. The text lives in `js/questions.js`.
 
 ## Please check these first
 
